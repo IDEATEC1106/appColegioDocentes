@@ -35,7 +35,7 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   // Reemplaza con la IP pública o local donde corre apiDocente.py
-  final String _baseUrl = 'http://38.224.68.171:5000';
+  final String _baseUrl = 'http://38.224.68.171:5006';
 
   final TextEditingController _usuarioController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
