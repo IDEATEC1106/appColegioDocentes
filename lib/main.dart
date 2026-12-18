@@ -23,6 +23,76 @@ class AppColegioDocentes extends StatelessWidget {
   }
 }
 
+const String _kBaseUrl = 'http://38.224.68.171:5006';
+
+// ============================================================================
+// MODELOS - AGENDA VIRTUAL
+// ============================================================================
+class AlumnoAgenda {
+  final int idAlumno;
+  final int idMatricula;
+  final String codigo;
+  final String nombre;
+  final String grado;
+  final String bim;
+
+  const AlumnoAgenda({
+    required this.idAlumno,
+    required this.idMatricula,
+    required this.codigo,
+    required this.nombre,
+    required this.grado,
+    required this.bim,
+  });
+
+  factory AlumnoAgenda.fromJson(Map<String, dynamic> json) => AlumnoAgenda(
+        idAlumno: int.tryParse('${json['id_alumno'] ?? json['IdAlumno'] ?? 0}') ?? 0,
+        idMatricula:
+            int.tryParse('${json['id_matricula'] ?? json['IdMatricula'] ?? 0}') ?? 0,
+        codigo: (json['Codigo'] ?? json['codigo'] ?? '').toString().trim(),
+        nombre: (json['Nombre'] ?? json['nombre'] ?? '').toString().trim(),
+        grado: (json['Grado'] ?? json['grado'] ?? '').toString().trim(),
+        bim: (json['bim'] ?? json['compo_bime'] ?? '').toString().trim(),
+      );
+}
+
+class ParametroItem {
+  final String codigo;
+  final String describe;
+  final String orden;
+
+  const ParametroItem({
+    required this.codigo,
+    required this.describe,
+    required this.orden,
+  });
+
+  factory ParametroItem.fromJson(Map<String, dynamic> json) => ParametroItem(
+        codigo: (json['param_codigo'] ?? '').toString().trim(),
+        describe: (json['param_describe'] ?? '').toString().trim(),
+        orden: (json['param_orden'] ?? '').toString().trim(),
+      );
+}
+
+class CuadroDisciplinaItem {
+  final String codigo;
+  final String detalle;
+  final int puntos;
+
+  const CuadroDisciplinaItem({
+    required this.codigo,
+    required this.detalle,
+    required this.puntos,
+  });
+
+  factory CuadroDisciplinaItem.fromJson(Map<String, dynamic> json) =>
+      CuadroDisciplinaItem(
+        codigo: (json['disci_codigo'] ?? '').toString().trim(),
+        detalle: (json['disci_detalle'] ?? '').toString().trim(),
+        puntos: int.tryParse('${json['disci_puntos'] ?? 0}') ?? 0,
+      );
+}
+
 // ============================================================================
 // 1. PANTALLA DE LOGIN
 // ============================================================================
@@ -34,8 +104,7 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  // Reemplaza con la IP pública o local donde corre apiDocente.py
-  final String _baseUrl = 'http://38.224.68.171:5006';
+  final String _baseUrl = _kBaseUrl;
 
   final TextEditingController _usuarioController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
@@ -71,14 +140,13 @@ class _LoginScreenState extends State<LoginScreen> {
         final String nombres = data['per_nombres'] ?? 'Docente';
         final String cargo = data['Cargo'] ?? 'Personal';
 
-        // Navegar a la segunda pantalla (Menú) reemplazando el Login
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(
             builder: (context) => MenuDocenteScreen(
               perNombres: nombres,
               cargo: cargo,
-              datosDocente: data['raw'] ?? {},
+              datosDocente: Map<String, dynamic>.from(data['raw'] ?? data ?? {}),
             ),
           ),
         );
@@ -127,7 +195,6 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // Si agregas escudodante.png a assets/, puedes usar Image.asset('assets/escudodante.png', height: 90)
                     const CircleAvatar(
                       radius: 40,
                       backgroundColor: Color(0xFF1B365D),
@@ -236,6 +303,12 @@ class MenuDocenteScreen extends StatelessWidget {
     required this.datosDocente,
   });
 
+  int get _idPersonal =>
+      int.tryParse(
+        '${datosDocente['id_personal'] ?? datosDocente['id_persona'] ?? datosDocente['IdPersonal'] ?? 0}',
+      ) ??
+      0;
+
   void _cerrarSesion(BuildContext context) {
     Navigator.pushReplacement(
       context,
@@ -261,7 +334,6 @@ class MenuDocenteScreen extends StatelessWidget {
       ),
       body: Column(
         children: [
-          // Cabecera con datos del Docente obtenidos de sp_Personal_GeAccessApp
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(20),
@@ -314,8 +386,6 @@ class MenuDocenteScreen extends StatelessWidget {
               ],
             ),
           ),
-
-          // Opciones del Menú
           Expanded(
             child: ListView(
               padding: const EdgeInsets.all(20),
@@ -336,7 +406,6 @@ class MenuDocenteScreen extends StatelessWidget {
                   icono: Icons.fact_check_outlined,
                   color: const Color(0xFF2E7D32),
                   onTap: () {
-                    // TODO: Navegar a pantalla de Toma de Asistencia
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(content: Text('Abriendo Toma de Asistencia...')),
                     );
@@ -350,9 +419,13 @@ class MenuDocenteScreen extends StatelessWidget {
                   icono: Icons.event_note_outlined,
                   color: const Color(0xFF1565C0),
                   onTap: () {
-                    // TODO: Navegar a pantalla de Agenda Virtual
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Abriendo Agenda Virtual...')),
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => AgendaVirtualScreen(
+                          idPersonal: _idPersonal,
+                        ),
+                      ),
                     );
                   },
                 ),
@@ -364,7 +437,6 @@ class MenuDocenteScreen extends StatelessWidget {
                   icono: Icons.psychology_alt_outlined,
                   color: const Color(0xFFEF6C00),
                   onTap: () {
-                    // TODO: Navegar a pantalla de Consulta de Comportamiento
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(content: Text('Abriendo Consulta de Comportamiento...')),
                     );
@@ -432,6 +504,492 @@ class MenuDocenteScreen extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// 3. PANTALLA DE AGENDA VIRTUAL
+// ============================================================================
+class AgendaVirtualScreen extends StatefulWidget {
+  final int idPersonal;
+
+  const AgendaVirtualScreen({
+    super.key,
+    required this.idPersonal,
+  });
+
+  @override
+  State<AgendaVirtualScreen> createState() => _AgendaVirtualScreenState();
+}
+
+class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
+  final String _baseUrl = _kBaseUrl;
+  final TextEditingController _buscarCtrl = TextEditingController();
+  final TextEditingController _observaCtrl = TextEditingController();
+  final DateTime _fechaRegistro = DateTime.now();
+
+  bool _buscandoAlumnos = false;
+  bool _cargandoTipos = false;
+  bool _cargandoNiveles = false;
+  bool _cargandoDetalles = false;
+  bool _guardando = false;
+
+  List<AlumnoAgenda> _alumnos = [];
+  AlumnoAgenda? _alumnoSeleccionado;
+
+  List<ParametroItem> _tipos = [];
+  ParametroItem? _tipoSeleccionado;
+
+  List<ParametroItem> _niveles = [];
+  ParametroItem? _nivelSeleccionado;
+
+  List<CuadroDisciplinaItem> _detalles = [];
+  CuadroDisciplinaItem? _detalleSeleccionado;
+
+  bool get _esDemerito {
+    final desc = (_tipoSeleccionado?.describe ?? '').toLowerCase();
+    return desc.contains('demerito') || desc.contains('demérito');
+  }
+
+  String get _fechaFormateada =>
+      '${_fechaRegistro.day.toString().padLeft(2, '0')}/'
+      '${_fechaRegistro.month.toString().padLeft(2, '0')}/'
+      '${_fechaRegistro.year}';
+
+  @override
+  void initState() {
+    super.initState();
+    _cargarTiposComportamiento();
+  }
+
+  @override
+  void dispose() {
+    _buscarCtrl.dispose();
+    _observaCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _cargarTiposComportamiento() async {
+    setState(() => _cargandoTipos = true);
+    try {
+      final uri = Uri.parse('$_baseUrl/api/parametros')
+          .replace(queryParameters: {'cat': '028'});
+      final res = await http.get(uri).timeout(const Duration(seconds: 12));
+      final body = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode == 200 && body['success'] == true) {
+        final rawList = (body['data'] as List? ?? []);
+        setState(() {
+          _tipos = rawList
+              .map((e) => ParametroItem.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+        });
+      } else {
+        _msg(body['message'] ?? 'No se pudo cargar tipos', error: true);
+      }
+    } catch (e) {
+      _msg('Error al cargar tipos: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _cargandoTipos = false);
+    }
+  }
+
+  Future<void> _buscarAlumnos() async {
+    final query = _buscarCtrl.text.trim();
+    if (query.isEmpty) {
+      _msg('Ingrese los apellidos o parte de ellos', error: true);
+      return;
+    }
+
+    setState(() {
+      _buscandoAlumnos = true;
+      _alumnos = [];
+      _alumnoSeleccionado = null;
+    });
+
+    try {
+      final uri = Uri.parse('$_baseUrl/api/agenda/alumnos')
+          .replace(queryParameters: {'apellido': query});
+      final res = await http.get(uri).timeout(const Duration(seconds: 12));
+      final body = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode == 200 && body['success'] == true) {
+        final rawList = (body['data'] as List? ?? []);
+        setState(() {
+          _alumnos = rawList
+              .map((e) => AlumnoAgenda.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+        });
+        if (_alumnos.isEmpty) {
+          _msg('No se encontraron estudiantes');
+        }
+      } else {
+        _msg(body['message'] ?? 'Error al buscar estudiantes', error: true);
+      }
+    } catch (e) {
+      _msg('Error al buscar estudiantes: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _buscandoAlumnos = false);
+    }
+  }
+
+  Future<void> _cargarNivelesSancion() async {
+    if (_niveles.isNotEmpty) return;
+    setState(() => _cargandoNiveles = true);
+    try {
+      final uri = Uri.parse('$_baseUrl/api/parametros')
+          .replace(queryParameters: {'cat': '029'});
+      final res = await http.get(uri).timeout(const Duration(seconds: 12));
+      final body = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode == 200 && body['success'] == true) {
+        final rawList = (body['data'] as List? ?? []);
+        setState(() {
+          _niveles = rawList
+              .map((e) => ParametroItem.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+        });
+      } else {
+        _msg(body['message'] ?? 'No se pudo cargar niveles', error: true);
+      }
+    } catch (e) {
+      _msg('Error al cargar niveles: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _cargandoNiveles = false);
+    }
+  }
+
+  Future<void> _cargarDetallesDisciplina(String paramOrden) async {
+    setState(() {
+      _cargandoDetalles = true;
+      _detalles = [];
+      _detalleSeleccionado = null;
+    });
+    try {
+      final uri = Uri.parse('$_baseUrl/api/agenda/demeritos')
+          .replace(queryParameters: {'param_orden': paramOrden});
+      final res = await http.get(uri).timeout(const Duration(seconds: 12));
+      final body = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode == 200 && body['success'] == true) {
+        final rawList = (body['data'] as List? ?? []);
+        setState(() {
+          _detalles = rawList
+              .map((e) => CuadroDisciplinaItem.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+        });
+      } else {
+        _msg(body['message'] ?? 'No se pudo cargar detalles', error: true);
+      }
+    } catch (e) {
+      _msg('Error al cargar detalles: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _cargandoDetalles = false);
+    }
+  }
+
+  Future<void> _guardarRegistro() async {
+    if (_alumnoSeleccionado == null) {
+      _msg('Seleccione un estudiante', error: true);
+      return;
+    }
+    if (_tipoSeleccionado == null || _tipoSeleccionado!.orden.isEmpty) {
+      _msg('Seleccione el tipo de comportamiento', error: true);
+      return;
+    }
+    if (_esDemerito) {
+      if (_nivelSeleccionado == null) {
+        _msg('Seleccione el nivel de sanción', error: true);
+        return;
+      }
+      if (_detalleSeleccionado == null) {
+        _msg('Seleccione el detalle del comportamiento', error: true);
+        return;
+      }
+    }
+
+    final alumno = _alumnoSeleccionado!;
+    final tipo = _tipoSeleccionado!;
+    final compoTipo = tipo.orden.substring(0, 1);
+    final compoBime = alumno.bim.isNotEmpty ? alumno.bim.substring(0, 1) : '1';
+
+    final payload = {
+      'compo_fecha': _fechaRegistro.toIso8601String(),
+      'id_alumno': alumno.idAlumno,
+      'id_matricula': alumno.idMatricula,
+      'compo_bime': compoBime,
+      'compo_tipo': compoTipo,
+      'compo_codigo': _esDemerito ? _detalleSeleccionado!.codigo : null,
+      'compo_puntos': _esDemerito ? _detalleSeleccionado!.puntos : 0,
+      'id_personal': widget.idPersonal,
+      'compo_observa': _observaCtrl.text.trim(),
+    };
+
+    setState(() => _guardando = true);
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$_baseUrl/api/agenda/comportamiento'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 12));
+
+      final body = jsonDecode(res.body) as Map<String, dynamic>;
+      if (!mounted) return;
+
+      if (res.statusCode >= 200 && res.statusCode < 300 && body['success'] == true) {
+        _msg('Registro guardado correctamente');
+        setState(() {
+          _alumnoSeleccionado = null;
+          _alumnos = [];
+          _buscarCtrl.clear();
+          _tipoSeleccionado = null;
+          _nivelSeleccionado = null;
+          _detalleSeleccionado = null;
+          _detalles = [];
+          _observaCtrl.clear();
+        });
+      } else {
+        _msg(body['message'] ?? 'No se pudo guardar el registro', error: true);
+      }
+    } catch (e) {
+      if (mounted) _msg('Error al guardar: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  void _msg(String texto, {bool error = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(texto),
+        backgroundColor: error ? Colors.red.shade700 : Colors.green.shade700,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F6F9),
+      appBar: AppBar(
+        title: const Text('Agenda Virtual'),
+        backgroundColor: const Color(0xFF1565C0),
+        foregroundColor: Colors.white,
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          TextFormField(
+            initialValue: _fechaFormateada,
+            readOnly: true,
+            enabled: false,
+            decoration: InputDecoration(
+              labelText: 'Fecha de registro',
+              prefixIcon: const Icon(Icons.calendar_today),
+              filled: true,
+              fillColor: Colors.grey.shade200,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _buscarCtrl,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (_) => _buscarAlumnos(),
+                  decoration: InputDecoration(
+                    labelText: 'Buscar estudiante por apellidos',
+                    prefixIcon: const Icon(Icons.search),
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 54,
+                child: ElevatedButton(
+                  onPressed: _buscandoAlumnos ? null : _buscarAlumnos,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF1B365D),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: _buscandoAlumnos
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Text('Buscar'),
+                ),
+              ),
+            ],
+          ),
+          if (_alumnos.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Card(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 200),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: _alumnos.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (context, index) {
+                    final a = _alumnos[index];
+                    final sel = _alumnoSeleccionado?.idMatricula == a.idMatricula &&
+                        _alumnoSeleccionado?.idAlumno == a.idAlumno;
+                    return ListTile(
+                      selected: sel,
+                      title: Text(a.nombre, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      subtitle: Text('Código: ${a.codigo}  •  Grado: ${a.grado}  •  Bim: ${a.bim}'),
+                      trailing: sel
+                          ? const Icon(Icons.check_circle, color: Color(0xFF1565C0))
+                          : null,
+                      onTap: () => setState(() => _alumnoSeleccionado = a),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ],
+          if (_alumnoSeleccionado != null) ...[
+            const SizedBox(height: 12),
+            Card(
+              color: const Color(0xFFE3F2FD),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              child: ListTile(
+                leading: const Icon(Icons.person, color: Color(0xFF1565C0)),
+                title: Text(
+                  _alumnoSeleccionado!.nombre,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                subtitle: Text(
+                  'Código: ${_alumnoSeleccionado!.codigo}  |  Grado: ${_alumnoSeleccionado!.grado}  |  Bim: ${_alumnoSeleccionado!.bim}',
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          DropdownButtonFormField<ParametroItem>(
+            value: _tipoSeleccionado,
+            isExpanded: true,
+            decoration: InputDecoration(
+              labelText: _cargandoTipos ? 'Cargando tipos...' : 'Tipo de comportamiento',
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            items: _tipos
+                .map((item) => DropdownMenuItem(value: item, child: Text(item.describe)))
+                .toList(),
+            onChanged: (val) {
+              setState(() {
+                _tipoSeleccionado = val;
+                _nivelSeleccionado = null;
+                _detalleSeleccionado = null;
+                _detalles = [];
+              });
+              if (_esDemerito) _cargarNivelesSancion();
+            },
+          ),
+          if (_esDemerito) ...[
+            const SizedBox(height: 14),
+            DropdownButtonFormField<ParametroItem>(
+              value: _nivelSeleccionado,
+              isExpanded: true,
+              decoration: InputDecoration(
+                labelText: _cargandoNiveles ? 'Cargando niveles...' : 'Nivel de sanción',
+                filled: true,
+                fillColor: Colors.white,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              items: _niveles
+                  .map((item) => DropdownMenuItem(value: item, child: Text(item.describe)))
+                  .toList(),
+              onChanged: (val) {
+                setState(() {
+                  _nivelSeleccionado = val;
+                  _detalleSeleccionado = null;
+                  _detalles = [];
+                });
+                if (val != null && val.orden.isNotEmpty) {
+                  _cargarDetallesDisciplina(val.orden);
+                }
+              },
+            ),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<CuadroDisciplinaItem>(
+              value: _detalleSeleccionado,
+              isExpanded: true,
+              decoration: InputDecoration(
+                labelText: _cargandoDetalles
+                    ? 'Cargando detalles...'
+                    : 'Detalle del comportamiento',
+                filled: true,
+                fillColor: Colors.white,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              items: _detalles
+                  .map((item) => DropdownMenuItem(
+                        value: item,
+                        child: Text('${item.detalle} (${item.puntos} pts)'),
+                      ))
+                  .toList(),
+              onChanged: (val) => setState(() => _detalleSeleccionado = val),
+            ),
+            if (_detalleSeleccionado != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Código: ${_detalleSeleccionado!.codigo}  |  Puntaje: ${_detalleSeleccionado!.puntos}',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.blueGrey.shade700,
+                ),
+              ),
+            ],
+          ],
+          const SizedBox(height: 14),
+          TextField(
+            controller: _observaCtrl,
+            maxLength: 120,
+            maxLines: 3,
+            decoration: InputDecoration(
+              labelText: 'Observaciones',
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+          ),
+          const SizedBox(height: 18),
+          SizedBox(
+            height: 50,
+            child: ElevatedButton.icon(
+              onPressed: _guardando ? null : _guardarRegistro,
+              icon: _guardando
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Icon(Icons.save_outlined),
+              label: const Text(
+                'GUARDAR REGISTRO',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF1565C0),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
