@@ -86,17 +86,18 @@ class CuadroDisciplinaItem {
   });
 
   factory CuadroDisciplinaItem.fromJson(Map<String, dynamic> json) {
-  final rawValor = json['disci_puntos'] ??
-      json['Disci_Puntos'] ??
-      json['puntos'] ??
-      json['puntaje'] ??
-      0;
-  final rawPuntos = '$rawValor'.trim().replaceAll(',', '.');
-  return CuadroDisciplinaItem(
-    codigo: (json['disci_codigo'] ?? json['codigo'] ?? '').toString().trim(),
-    detalle: (json['disci_detalle'] ?? json['detalle'] ?? '').toString().trim(),
-    puntos: double.tryParse(rawPuntos) ?? 0.0,
-  );
+    final rawValor = json['disci_puntos'] ??
+        json['Disci_Puntos'] ??
+        json['puntos'] ??
+        json['puntaje'] ??
+        0;
+    final rawPuntos = '$rawValor'.trim().replaceAll(',', '.');
+    return CuadroDisciplinaItem(
+      codigo: (json['disci_codigo'] ?? json['codigo'] ?? '').toString().trim(),
+      detalle: (json['disci_detalle'] ?? json['detalle'] ?? '').toString().trim(),
+      puntos: double.tryParse(rawPuntos) ?? 0.0,
+    );
+  }
 }
   
 // ============================================================================
