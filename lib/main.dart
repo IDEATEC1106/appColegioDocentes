@@ -77,7 +77,7 @@ class ParametroItem {
 class CuadroDisciplinaItem {
   final String codigo;
   final String detalle;
-  final int puntos;
+  final double puntos;
 
   const CuadroDisciplinaItem({
     required this.codigo,
@@ -85,12 +85,16 @@ class CuadroDisciplinaItem {
     required this.puntos,
   });
 
-  factory CuadroDisciplinaItem.fromJson(Map<String, dynamic> json) =>
-      CuadroDisciplinaItem(
-        codigo: (json['disci_codigo'] ?? '').toString().trim(),
-        detalle: (json['disci_detalle'] ?? '').toString().trim(),
-        puntos: int.tryParse('${json['disci_puntos'] ?? 0}') ?? 0,
-      );
+  factory CuadroDisciplinaItem.fromJson(Map<String, dynamic> json) {
+    final rawPuntos = '${json['disci_puntos'] ?? 0}'
+        .trim()
+        .replaceAll(',', '.');
+    return CuadroDisciplinaItem(
+      codigo: (json['disci_codigo'] ?? '').toString().trim(),
+      detalle: (json['disci_detalle'] ?? '').toString().trim(),
+      puntos: double.tryParse(rawPuntos) ?? 0.0,
+    );
+  }
 }
 
 // ============================================================================
@@ -558,6 +562,13 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
       '${_fechaRegistro.month.toString().padLeft(2, '0')}/'
       '${_fechaRegistro.year}';
 
+  String _formatearPuntos(double valor) {
+    if (valor == valor.truncateToDouble()) {
+      return valor.toInt().toString();
+    }
+    return valor.toString();
+  }
+  
   @override
   void initState() {
     super.initState();
@@ -1039,7 +1050,7 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'Puntaje: ${_detalleSeleccionado!.puntos}',
+                          'Puntaje: ${_formatearPuntos(_detalleSeleccionado!.puntos)}',
                           style: const TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.bold,
