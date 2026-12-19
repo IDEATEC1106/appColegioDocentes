@@ -686,6 +686,80 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
     }
   }
 
+  Future<void> _abrirSelectorDetalle() async {
+    if (_cargandoDetalles) return;
+    if (_detalles.isEmpty) {
+      _msg('No hay detalles disponibles para este nivel', error: true);
+      return;
+    }
+
+    final seleccionado = await showModalBottomSheet<CuadroDisciplinaItem>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.65,
+            minChildSize: 0.4,
+            maxChildSize: 0.9,
+            builder: (_, controller) {
+              return Column(
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 14, 16, 8),
+                    child: Text(
+                      'Seleccione el detalle del comportamiento',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  Expanded(
+                    child: ListView.separated(
+                      controller: controller,
+                      itemCount: _detalles.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (_, i) {
+                        final item = _detalles[i];
+                        final esActual = _detalleSeleccionado?.codigo == item.codigo &&
+                            _detalleSeleccionado?.detalle == item.detalle;
+                        return ListTile(
+                          selected: esActual,
+                          selectedTileColor: const Color(0xFFE3F2FD),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 10,
+                          ),
+                          title: Text(
+                            item.detalle,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 14, height: 1.3),
+                          ),
+                          trailing: esActual
+                              ? const Icon(Icons.check_circle, color: Color(0xFF1565C0))
+                              : const Icon(Icons.chevron_right),
+                          onTap: () => Navigator.pop(ctx, item),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+      },
+    );
+
+    if (seleccionado != null) {
+      setState(() => _detalleSeleccionado = seleccionado);
+    }
+  }
+
   Future<void> _guardarRegistro() async {
     if (_alumnoSeleccionado == null) {
       _msg('Seleccione un estudiante', error: true);
@@ -923,33 +997,62 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
               },
             ),
             const SizedBox(height: 14),
-            DropdownButtonFormField<CuadroDisciplinaItem>(
-              value: _detalleSeleccionado,
-              isExpanded: true,
-              decoration: InputDecoration(
-                labelText: _cargandoDetalles
-                    ? 'Cargando detalles...'
-                    : 'Detalle del comportamiento',
-                filled: true,
-                fillColor: Colors.white,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: _nivelSeleccionado == null ? null : _abrirSelectorDetalle,
+              child: InputDecorator(
+                decoration: InputDecoration(
+                  labelText: _cargandoDetalles
+                      ? 'Cargando detalles...'
+                      : 'Detalle del comportamiento',
+                  filled: true,
+                  fillColor:
+                      _nivelSeleccionado == null ? Colors.grey.shade100 : Colors.white,
+                  suffixIcon: const Icon(Icons.arrow_drop_down),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                child: Text(
+                  _detalleSeleccionado?.detalle ??
+                      (_nivelSeleccionado == null
+                          ? 'Primero seleccione el nivel de sanción'
+                          : 'Toca para elegir un detalle'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: _detalleSeleccionado == null
+                        ? Colors.grey.shade600
+                        : Colors.black87,
+                  ),
+                ),
               ),
-              items: _detalles
-                  .map((item) => DropdownMenuItem(
-                        value: item,
-                        child: Text('${item.detalle} (${item.puntos} pts)'),
-                      ))
-                  .toList(),
-              onChanged: (val) => setState(() => _detalleSeleccionado = val),
             ),
             if (_detalleSeleccionado != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                'Código: ${_detalleSeleccionado!.codigo}  |  Puntaje: ${_detalleSeleccionado!.puntos}',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.blueGrey.shade700,
+              const SizedBox(height: 10),
+              Card(
+                color: const Color(0xFFFFF8E1),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.stars_outlined, color: Color(0xFFEF6C00)),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Puntaje: ${_detalleSeleccionado!.puntos}',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF1E293B),
+                          ),
+                        ),
+                      ),
+                      Text(
+                        'Cód: ${_detalleSeleccionado!.codigo}',
+                        style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],
