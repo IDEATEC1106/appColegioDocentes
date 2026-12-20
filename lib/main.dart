@@ -35,6 +35,7 @@ class AlumnoAgenda {
   final String nombre;
   final String grado;
   final String bim;
+  final String bime;  // Texto descriptivo para mostrar en UI (ej. "4to Bimestre")
 
   const AlumnoAgenda({
     required this.idAlumno,
@@ -43,17 +44,39 @@ class AlumnoAgenda {
     required this.nombre,
     required this.grado,
     required this.bim,
+    required this.bime,
   });
 
-  factory AlumnoAgenda.fromJson(Map<String, dynamic> json) => AlumnoAgenda(
-        idAlumno: int.tryParse('${json['id_alumno'] ?? json['IdAlumno'] ?? 0}') ?? 0,
-        idMatricula:
-            int.tryParse('${json['id_matricula'] ?? json['IdMatricula'] ?? 0}') ?? 0,
-        codigo: (json['Codigo'] ?? json['codigo'] ?? '').toString().trim(),
-        nombre: (json['Nombre'] ?? json['nombre'] ?? '').toString().trim(),
-        grado: (json['Grado'] ?? json['grado'] ?? '').toString().trim(),
-        bim: (json['bim'] ?? json['compo_bime'] ?? '').toString().trim(),
-      );
+  factory AlumnoAgenda.fromJson(Map<String, dynamic> json) {
+    final bimeTexto = (json['Bime'] ??
+            json['bime'] ??
+            json['BIME'] ??
+            json['compo_bime'] ??
+            json['bim'] ??
+            '')
+        .toString()
+        .trim();
+    final bimCodigo = (json['bim'] ??
+            json['compo_bime'] ??
+            json['Bime'] ??
+            json['bime'] ??
+            '')
+        .toString()
+        .trim();
+
+    return AlumnoAgenda(
+      idAlumno: int.tryParse('${json['id_alumno'] ?? json['IdAlumno'] ?? 0}') ?? 0,
+      idMatricula:
+          int.tryParse('${json['id_matricula'] ?? json['IdMatricula'] ?? 0}') ?? 0,
+      codigo: (json['Codigo'] ?? json['codigo'] ?? '').toString().trim(),
+      nombre: (json['Nombre'] ?? json['nombre'] ?? '').toString().trim(),
+      grado: (json['Grado'] ?? json['grado'] ?? '').toString().trim(),
+      bim: bimCodigo,
+      bime: bimeTexto,
+    );
+  }
+
+  String get bimMostrar => bime.isNotEmpty ? bime : bim;
 }
 
 class ParametroItem {
