@@ -1165,4 +1165,4 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
       ),
     );
   }
-}}
+}
