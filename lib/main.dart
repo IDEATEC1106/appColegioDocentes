@@ -99,7 +99,7 @@ class CuadroDisciplinaItem {
     );
   }
 }
-  
+
 // ============================================================================
 // 1. PANTALLA DE LOGIN
 // ============================================================================
@@ -560,6 +560,13 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
     return desc.contains('demerito') || desc.contains('demérito');
   }
 
+  bool get _esMerito {
+    final desc = (_tipoSeleccionado?.describe ?? '').toLowerCase();
+    return (desc.contains('merito') || desc.contains('mérito')) && !_esDemerito;
+  }
+
+  bool get _requiereDetalle => _esDemerito || _esMerito;
+
   String get _fechaFormateada =>
       '${_fechaRegistro.day.toString().padLeft(2, '0')}/'
       '${_fechaRegistro.month.toString().padLeft(2, '0')}/'
@@ -571,7 +578,7 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
     }
     return valor.toString();
   }
-  
+
   @override
   void initState() {
     super.initState();
@@ -700,10 +707,42 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
     }
   }
 
+  Future<void> _cargarDetallesMeritos() async {
+    setState(() {
+      _cargandoDetalles = true;
+      _detalles = [];
+      _detalleSeleccionado = null;
+    });
+    try {
+      final uri = Uri.parse('$_baseUrl/api/agenda/meritos');
+      final res = await http.get(uri).timeout(const Duration(seconds: 12));
+      final body = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode == 200 && body['success'] == true) {
+        final rawList = (body['data'] as List? ?? []);
+        setState(() {
+          _detalles = rawList
+              .map((e) => CuadroDisciplinaItem.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+        });
+      } else {
+        _msg(body['message'] ?? 'No se pudo cargar méritos', error: true);
+      }
+    } catch (e) {
+      _msg('Error al cargar méritos: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _cargandoDetalles = false);
+    }
+  }
+
   Future<void> _abrirSelectorDetalle() async {
     if (_cargandoDetalles) return;
     if (_detalles.isEmpty) {
-      _msg('No hay detalles disponibles para este nivel', error: true);
+      _msg(
+        _esMerito
+            ? 'No hay méritos disponibles'
+            : 'No hay detalles disponibles para este nivel',
+        error: true,
+      );
       return;
     }
 
@@ -723,11 +762,13 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
             builder: (_, controller) {
               return Column(
                 children: [
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(16, 14, 16, 8),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
                     child: Text(
-                      'Seleccione el detalle del comportamiento',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      _esMerito
+                          ? 'Seleccione el detalle del mérito'
+                          : 'Seleccione el detalle del comportamiento',
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                     ),
                   ),
                   const Divider(height: 1),
@@ -792,11 +833,17 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
         _msg('Seleccione el detalle del comportamiento', error: true);
         return;
       }
+    } else if (_esMerito) {
+      if (_detalleSeleccionado == null) {
+        _msg('Seleccione el detalle del mérito', error: true);
+        return;
+      }
     }
 
     final alumno = _alumnoSeleccionado!;
     final tipo = _tipoSeleccionado!;
-    final compoTipo = tipo.orden.substring(0, 1);
+    final compoTipo = _esMerito ? '1' : tipo.orden.substring(0, 1);
+    final compoNivel = _esMerito ? '-' : (_nivelSeleccionado?.orden ?? '-');
     final compoBime = alumno.bim.isNotEmpty ? alumno.bim.substring(0, 1) : '1';
 
     final payload = {
@@ -805,8 +852,9 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
       'id_matricula': alumno.idMatricula,
       'compo_bime': compoBime,
       'compo_tipo': compoTipo,
-      'compo_codigo': _esDemerito ? _detalleSeleccionado!.codigo : null,
-      'compo_puntos': _esDemerito ? _detalleSeleccionado!.puntos : 0,
+      'compo_nivel': compoNivel,
+      'compo_codigo': _requiereDetalle ? _detalleSeleccionado!.codigo : null,
+      'compo_puntos': _requiereDetalle ? _detalleSeleccionado!.puntos : 0,
       'id_personal': widget.idPersonal,
       'compo_observa': _observaCtrl.text.trim(),
     };
@@ -857,6 +905,8 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final bool detalleHabilitado = _esMerito || _nivelSeleccionado != null;
+
     return Scaffold(
       backgroundColor: const Color(0xFFF4F6F9),
       appBar: AppBar(
@@ -982,7 +1032,11 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
                 _detalleSeleccionado = null;
                 _detalles = [];
               });
-              if (_esDemerito) _cargarNivelesSancion();
+              if (_esDemerito) {
+                _cargarNivelesSancion();
+              } else if (_esMerito) {
+                _cargarDetallesMeritos();
+              }
             },
           ),
           if (_esDemerito) ...[
@@ -1010,24 +1064,25 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
                 }
               },
             ),
+          ],
+          if (_requiereDetalle) ...[
             const SizedBox(height: 14),
             InkWell(
               borderRadius: BorderRadius.circular(12),
-              onTap: _nivelSeleccionado == null ? null : _abrirSelectorDetalle,
+              onTap: detalleHabilitado ? _abrirSelectorDetalle : null,
               child: InputDecorator(
                 decoration: InputDecoration(
                   labelText: _cargandoDetalles
                       ? 'Cargando detalles...'
-                      : 'Detalle del comportamiento',
+                      : (_esMerito ? 'Detalle del mérito' : 'Detalle del comportamiento'),
                   filled: true,
-                  fillColor:
-                      _nivelSeleccionado == null ? Colors.grey.shade100 : Colors.white,
+                  fillColor: detalleHabilitado ? Colors.white : Colors.grey.shade100,
                   suffixIcon: const Icon(Icons.arrow_drop_down),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                 ),
                 child: Text(
                   _detalleSeleccionado?.detalle ??
-                      (_nivelSeleccionado == null
+                      (!detalleHabilitado
                           ? 'Primero seleccione el nivel de sanción'
                           : 'Toca para elegir un detalle'),
                   maxLines: 2,
@@ -1110,4 +1165,4 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
       ),
     );
   }
-}
+}}
