@@ -934,7 +934,7 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
                     return ListTile(
                       selected: sel,
                       title: Text(a.nombre, style: const TextStyle(fontWeight: FontWeight.w600)),
-                      subtitle: Text('Código: ${a.codigo}  •  Grado: ${a.grado}  •  Bim: ${a.bime}'),
+                      subtitle: Text('Código: ${a.codigo}  •  Grado: ${a.grado}  •  Bim: ${a.bim}'),
                       trailing: sel
                           ? const Icon(Icons.check_circle, color: Color(0xFF1565C0))
                           : null,
