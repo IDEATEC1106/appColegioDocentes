@@ -26,7 +26,7 @@ class AppColegioDocentes extends StatelessWidget {
 const String _kBaseUrl = 'http://38.224.68.171:5006';
 
 // ============================================================================
-// MODELOS - AGENDA VIRTUAL
+// MODELOS - AGENDA VIRTUAL & COMPORTAMIENTO
 // ============================================================================
 class AlumnoAgenda {
   final int idAlumno;
@@ -120,6 +120,88 @@ class CuadroDisciplinaItem {
       detalle: (json['disci_detalle'] ?? json['detalle'] ?? '').toString().trim(),
       puntos: double.tryParse(rawPuntos) ?? 0.0,
     );
+  }
+}
+
+class PeriodoBimestre {
+  final String bimestre;
+  final String descripcion;
+
+  const PeriodoBimestre({
+    required this.bimestre,
+    required this.descripcion,
+  });
+
+  factory PeriodoBimestre.fromJson(Map<String, dynamic> json) {
+    final bim = (json['bimestre'] ??
+            json['Bimestre'] ??
+            json['compo_bime'] ??
+            json['bim'] ??
+            json['codigo'] ??
+            '')
+        .toString()
+        .trim();
+    final desc = (json['bimMostrar'] ??
+            json['Bime'] ??
+            json['bime'] ??
+            json['descripcion'] ??
+            json['describe'] ??
+            (bim.isNotEmpty ? 'Bimestre $bim' : ''))
+        .toString()
+        .trim();
+    return PeriodoBimestre(
+      bimestre: bim,
+      descripcion: desc.isNotEmpty ? desc : bim,
+    );
+  }
+}
+
+class ComportamientoItem {
+  final String fecha;
+  final String tipo;
+  final String nivel;
+  final double puntos;
+  final String comportamiento;
+  final String observacion;
+
+  const ComportamientoItem({
+    required this.fecha,
+    required this.tipo,
+    required this.nivel,
+    required this.puntos,
+    required this.comportamiento,
+    required this.observacion,
+  });
+
+  factory ComportamientoItem.fromJson(Map<String, dynamic> json) {
+    final rawPuntos = '${json['Puntos'] ?? json['puntos'] ?? json['compo_puntos'] ?? 0}'
+        .trim()
+        .replaceAll(',', '.');
+    return ComportamientoItem(
+      fecha: (json['Fecha'] ?? json['fecha'] ?? json['compo_fecha'] ?? '').toString().trim(),
+      tipo: (json['Tipo'] ?? json['tipo'] ?? json['compo_tipo'] ?? '').toString().trim(),
+      nivel: (json['Nivel'] ?? json['nivel'] ?? json['compo_nivel'] ?? '').toString().trim(),
+      puntos: double.tryParse(rawPuntos) ?? 0.0,
+      comportamiento: (json['Comportamiento'] ??
+              json['comportamiento'] ??
+              json['Detalle'] ??
+              json['detalle'] ??
+              '')
+          .toString()
+          .trim(),
+      observacion: (json['Observacion'] ??
+              json['Observación'] ??
+              json['observacion'] ??
+              json['compo_observa'] ??
+              '')
+          .toString()
+          .trim(),
+    );
+  }
+
+  bool get esDemerito {
+    final t = tipo.toLowerCase();
+    return t == '0' || t.contains('demerito') || t.contains('demérito');
   }
 }
 
@@ -467,8 +549,11 @@ class MenuDocenteScreen extends StatelessWidget {
                   icono: Icons.psychology_alt_outlined,
                   color: const Color(0xFFEF6C00),
                   onTap: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Abriendo Consulta de Comportamiento...')),
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => const ConsultaComportamientoScreen(),
+                      ),
                     );
                   },
                 ),
@@ -1186,6 +1271,522 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+// ============================================================================
+// 4. PANTALLA DE CONSULTA DE COMPORTAMIENTO
+// ============================================================================
+class ConsultaComportamientoScreen extends StatefulWidget {
+  const ConsultaComportamientoScreen({super.key});
+
+  @override
+  State<ConsultaComportamientoScreen> createState() =>
+      _ConsultaComportamientoScreenState();
+}
+
+class _ConsultaComportamientoScreenState
+    extends State<ConsultaComportamientoScreen> {
+  final String _baseUrl = _kBaseUrl;
+  final TextEditingController _buscarCtrl = TextEditingController();
+  final int _anioActual = DateTime.now().year;
+
+  bool _buscandoAlumnos = false;
+  bool _cargandoPeriodos = false;
+  bool _cargandoDatos = false;
+
+  List<AlumnoAgenda> _alumnos = [];
+  AlumnoAgenda? _alumnoSeleccionado;
+
+  List<PeriodoBimestre> _periodos = [];
+  String? _bimestreSeleccionado;
+
+  List<ComportamientoItem> _registros = [];
+  double _totalDemeritos = 0; // Tipo 0
+  double _totalMeritos = 0;   // Tipo 1
+  double _notaFinal = 20;
+
+  String _formatearPuntos(double valor) {
+    if (valor == valor.truncateToDouble()) {
+      return valor.toInt().toString();
+    }
+    return valor.toStringAsFixed(1);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _cargarPeriodos();
+  }
+
+  @override
+  void dispose() {
+    _buscarCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _cargarPeriodos() async {
+    setState(() => _cargandoPeriodos = true);
+    try {
+      final uri = Uri.parse('$_baseUrl/api/periodos')
+          .replace(queryParameters: {'anio': '$_anioActual'});
+      final res = await http.get(uri).timeout(const Duration(seconds: 12));
+      final body = jsonDecode(res.body) as Map<String, dynamic>;
+      final rawList = (body['data'] as List? ?? []);
+      if (res.statusCode == 200 &&
+          (body['success'] == true || body['ok'] == true)) {
+        final lista = rawList
+            .map((e) => PeriodoBimestre.fromJson(Map<String, dynamic>.from(e)))
+            .where((p) => p.bimestre.isNotEmpty)
+            .toList();
+        setState(() {
+          _periodos = lista;
+          if (_periodos.isNotEmpty) {
+            _bimestreSeleccionado = _periodos.first.bimestre;
+          }
+        });
+      } else {
+        _msg(body['message'] ?? body['error'] ?? 'No se pudieron cargar los periodos',
+            error: true);
+      }
+    } catch (e) {
+      _msg('Error al cargar periodos: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _cargandoPeriodos = false);
+    }
+  }
+
+  Future<void> _buscarAlumnos() async {
+    final query = _buscarCtrl.text.trim();
+    if (query.isEmpty) {
+      _msg('Ingrese los apellidos o parte de ellos', error: true);
+      return;
+    }
+
+    setState(() {
+      _buscandoAlumnos = true;
+      _alumnos = [];
+      _alumnoSeleccionado = null;
+      _registros = [];
+      _totalDemeritos = 0;
+      _totalMeritos = 0;
+      _notaFinal = 20;
+    });
+
+    try {
+      final uri = Uri.parse('$_baseUrl/api/agenda/alumnos')
+          .replace(queryParameters: {'apellido': query});
+      final res = await http.get(uri).timeout(const Duration(seconds: 12));
+      final body = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode == 200 && body['success'] == true) {
+        final rawList = (body['data'] as List? ?? []);
+        setState(() {
+          _alumnos = rawList
+              .map((e) => AlumnoAgenda.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+        });
+        if (_alumnos.isEmpty) {
+          _msg('No se encontraron estudiantes');
+        }
+      } else {
+        _msg(body['message'] ?? 'Error al buscar estudiantes', error: true);
+      }
+    } catch (e) {
+      _msg('Error al buscar estudiantes: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _buscandoAlumnos = false);
+    }
+  }
+
+  void _seleccionarAlumno(AlumnoAgenda alumno) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _alumnoSeleccionado = alumno;
+      _alumnos = [];
+      if (_periodos.any((p) => p.bimestre == alumno.bim)) {
+        _bimestreSeleccionado = alumno.bim;
+      }
+    });
+    _consultarComportamiento();
+  }
+
+  Future<void> _consultarComportamiento() async {
+    if (_alumnoSeleccionado == null ||
+        _bimestreSeleccionado == null ||
+        _bimestreSeleccionado!.isEmpty) {
+      return;
+    }
+
+    final idAlumno = _alumnoSeleccionado!.idAlumno;
+    final bimestre = _bimestreSeleccionado!;
+
+    setState(() => _cargandoDatos = true);
+
+    try {
+      final uriLista = Uri.parse('$_baseUrl/api/comportamiento/lista').replace(
+        queryParameters: {
+          'anio': '$_anioActual',
+          'id_alumno': '$idAlumno',
+          'bimestre': bimestre,
+        },
+      );
+      final uriTotales = Uri.parse('$_baseUrl/api/comportamiento/totales').replace(
+        queryParameters: {
+          'id_alumno': '$idAlumno',
+          'bimestre': bimestre,
+        },
+      );
+
+      final responses = await Future.wait([
+        http.get(uriLista).timeout(const Duration(seconds: 12)),
+        http.get(uriTotales).timeout(const Duration(seconds: 12)),
+      ]);
+
+      if (responses[0].statusCode == 200) {
+        final bodyLista = jsonDecode(responses[0].body) as Map<String, dynamic>;
+        final rawList = (bodyLista['data'] as List? ?? []);
+        setState(() {
+          _registros = rawList
+              .map((e) => ComportamientoItem.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+        });
+      }
+
+      if (responses[1].statusCode == 200) {
+        final bodyTotales = jsonDecode(responses[1].body) as Map<String, dynamic>;
+        final data = Map<String, dynamic>.from(bodyTotales['data'] ?? {});
+
+        double dem = double.tryParse(
+                '${data['demeritos'] ?? data['Demeritos'] ?? 0}'.replaceAll(',', '.')) ??
+            0;
+        double mer = double.tryParse(
+                '${data['meritos'] ?? data['Meritos'] ?? 0}'.replaceAll(',', '.')) ??
+            0;
+
+        // Suma de totales restada de 20, acotada estrictamente entre 0 y 20
+        final sumaTotales = dem.abs() + mer.abs();
+        double nota = 20.0 - sumaTotales;
+        if (data['nota_final'] != null) {
+          nota = double.tryParse('${data['nota_final']}'.replaceAll(',', '.')) ?? nota;
+        }
+        if (nota < 0) nota = 0;
+        if (nota > 20) nota = 20;
+
+        setState(() {
+          _totalDemeritos = dem.abs();
+          _totalMeritos = mer.abs();
+          _notaFinal = nota;
+        });
+      }
+    } catch (e) {
+      _msg('Error al consultar comportamiento: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _cargandoDatos = false);
+    }
+  }
+
+  void _mostrarDetalleDialog(ComportamientoItem item) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Icon(
+              item.esDemerito ? Icons.warning_amber_rounded : Icons.star_rounded,
+              color: item.esDemerito ? Colors.red.shade700 : Colors.green.shade700,
+            ),
+            const SizedBox(width: 8),
+            const Expanded(child: Text('Detalle de Comportamiento')),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Comportamiento:',
+                style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1B365D)),
+              ),
+              const SizedBox(height: 4),
+              Text(item.comportamiento.isNotEmpty ? item.comportamiento : 'Sin registro'),
+              const SizedBox(height: 14),
+              const Text(
+                'Observación:',
+                style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1B365D)),
+              ),
+              const SizedBox(height: 4),
+              Text(item.observacion.isNotEmpty ? item.observacion : 'Sin observación'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cerrar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _msg(String texto, {bool error = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(texto),
+        backgroundColor: error ? Colors.red.shade700 : Colors.green.shade700,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F6F9),
+      appBar: AppBar(
+        title: const Text('Consulta de Comportamiento'),
+        backgroundColor: const Color(0xFFEF6C00),
+        foregroundColor: Colors.white,
+      ),
+      body: Column(
+        children: [
+          // Filtros superiores: Buscador por apellido + Combo de bimestres
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _buscarCtrl,
+                        textInputAction: TextInputAction.search,
+                        onSubmitted: (_) => _buscarAlumnos(),
+                        decoration: InputDecoration(
+                          labelText: 'Buscar estudiante por apellidos',
+                          prefixIcon: const Icon(Icons.search),
+                          filled: true,
+                          fillColor: Colors.white,
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      height: 54,
+                      child: ElevatedButton(
+                        onPressed: _buscandoAlumnos ? null : _buscarAlumnos,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF1B365D),
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        child: _buscandoAlumnos
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              )
+                            : const Text('Buscar'),
+                      ),
+                    ),
+                  ],
+                ),
+                if (_alumnos.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Card(
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 180),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: _alumnos.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final a = _alumnos[index];
+                          final sel = _alumnoSeleccionado?.idAlumno == a.idAlumno;
+                          return ListTile(
+                            selected: sel,
+                            title: Text(a.nombre,
+                                style: const TextStyle(fontWeight: FontWeight.w600)),
+                            subtitle: Text(
+                                'Código: ${a.codigo}  •  Grado: ${a.grado}  •  Bim: ${a.bimMostrar}'),
+                            trailing: sel
+                                ? const Icon(Icons.check_circle, color: Color(0xFFEF6C00))
+                                : null,
+                            onTap: () => _seleccionarAlumno(a),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ],
+                if (_alumnoSeleccionado != null) ...[
+                  const SizedBox(height: 10),
+                  Card(
+                    color: const Color(0xFFE3F2FD),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    child: ListTile(
+                      leading: const Icon(Icons.person, color: Color(0xFF1565C0)),
+                      title: Text(
+                        _alumnoSeleccionado!.nombre,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      subtitle: Text(
+                        'Código: ${_alumnoSeleccionado!.codigo}  |  Grado: ${_alumnoSeleccionado!.grado}  |  Bim: ${_alumnoSeleccionado!.bimMostrar}',
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                _cargandoPeriodos
+                    ? const LinearProgressIndicator()
+                    : DropdownButtonFormField<String>(
+                        value: _bimestreSeleccionado,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: 'Periodo / Bimestre ($_anioActual)',
+                          filled: true,
+                          fillColor: Colors.white,
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        items: _periodos
+                            .map(
+                              (p) => DropdownMenuItem<String>(
+                                value: p.bimestre,
+                                child: Text(p.descripcion),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (val) {
+                          setState(() => _bimestreSeleccionado = val);
+                          if (_alumnoSeleccionado != null) {
+                            _consultarComportamiento();
+                          }
+                        },
+                      ),
+              ],
+            ),
+          ),
+
+          const Divider(height: 1),
+
+          // Listado de méritos y deméritos
+          Expanded(
+            child: _cargandoDatos
+                ? const Center(child: CircularProgressIndicator())
+                : _registros.isEmpty
+                    ? Center(
+                        child: Text(
+                          _alumnoSeleccionado == null
+                              ? 'Busque y seleccione un estudiante'
+                              : 'Sin registros en este bimestre',
+                          style: TextStyle(color: Colors.grey.shade600),
+                        ),
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.all(12),
+                        itemCount: _registros.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 8),
+                        itemBuilder: (context, index) {
+                          final item = _registros[index];
+                          final esDem = item.esDemerito;
+                          return Card(
+                            elevation: 1.5,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: ListTile(
+                              leading: CircleAvatar(
+                                backgroundColor:
+                                    esDem ? Colors.red.shade100 : Colors.green.shade100,
+                                child: Text(
+                                  _formatearPuntos(item.puntos),
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color:
+                                        esDem ? Colors.red.shade800 : Colors.green.shade800,
+                                  ),
+                                ),
+                              ),
+                              title: Text(
+                                '${item.tipo}  •  Nivel: ${item.nivel}',
+                                style: const TextStyle(fontWeight: FontWeight.w600),
+                              ),
+                              subtitle: Text('Fecha: ${item.fecha}'),
+                              trailing: IconButton(
+                                icon: const Icon(Icons.visibility_outlined,
+                                    color: Color(0xFF1B365D)),
+                                tooltip: 'Ver Comportamiento y Observación',
+                                onPressed: () => _mostrarDetalleDialog(item),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+          ),
+
+          // Panel inferior con totales y Nota Final
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              border: Border(top: BorderSide(color: Colors.grey.shade300)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.05),
+                  blurRadius: 6,
+                  offset: const Offset(0, -2),
+                ),
+              ],
+            ),
+            child: SafeArea(
+              top: false,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  _buildResumen('Deméritos (0)', _formatearPuntos(_totalDemeritos),
+                      Colors.red.shade700),
+                  _buildResumen('Méritos (1)', _formatearPuntos(_totalMeritos),
+                      Colors.green.shade700),
+                  _buildResumen('Nota Final', _formatearPuntos(_notaFinal),
+                      const Color(0xFF1B365D),
+                      destacado: true),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildResumen(String titulo, String valor, Color color,
+      {bool destacado = false}) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          titulo,
+          style: TextStyle(
+            fontSize: 12,
+            color: Colors.grey.shade700,
+            fontWeight: destacado ? FontWeight.bold : FontWeight.normal,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          valor,
+          style: TextStyle(
+            fontSize: destacado ? 22 : 18,
+            fontWeight: FontWeight.bold,
+            color: color,
+          ),
+        ),
+      ],
     );
   }
 }
