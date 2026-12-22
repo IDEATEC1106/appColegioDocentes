@@ -1314,7 +1314,7 @@ class _ConsultaComportamientoScreenState
     if (valor == valor.truncateToDouble()) {
       return valor.toInt().toString();
     }
-    return valor.toStringAsFixed(1);
+    return valor.toStringAsFixed(2);
   }
 
   @override
