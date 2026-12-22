@@ -1685,8 +1685,9 @@ class _ConsultaComportamientoScreenState
                             )
                             .toList(),
                         onChanged: (val) {
+                          final int? bimestreEntero = val != null ? int.tryParse(val) : null;
                           setState(() => _bimestreSeleccionado = val);
-                          if (_alumnoSeleccionado != null) {
+                          if (_alumnoSeleccionado != null && bimestreEntero != null) {
                             _consultarComportamiento();
                           }
                         },
