@@ -124,33 +124,33 @@ class CuadroDisciplinaItem {
 }
 
 class PeriodoBimestre {
-  final String bimestre; // Entero de 1 dígito como String ("1", "2", "3", "4")
-  final String descripcion; // Texto de Bime (ej. "1er Bimestre")
+  final String bimestre; // Valor exacto del SP: "0", "1", "2", "3"
+  final String descripcion; // Texto exacto de Bime: "1er.BIMESTRE", etc.
 
   const PeriodoBimestre({
     required this.bimestre,
     required this.descripcion,
   });
 
-  int get bimestreInt => int.tryParse(bimestre) ?? 0;
+  int get bimestreInt => int.tryParse(bimestre) ?? -1;
 
   factory PeriodoBimestre.fromJson(Map<String, dynamic> json) {
-    final rawBim = json['bimeste'] ??
-        json['Bimeste'] ??
-        json['BIMESTE'] ??
-        json['compo_bime'] ??
-        json['bim'] ??
-        json['codigo'] ??
-        '';
-    final bim = rawBim.toString().trim();
+    final bim = (json['bimestre'] ??
+            json['Bimestre'] ??
+            json['BIMESTE'] ??
+            json['compo_bime'] ??
+            json['bim'] ??
+            '')
+        .toString()
+        .trim();
 
-    final rawDesc = json['Bime'] ??
-        json['bime'] ??
-        json['BIME'] ??
-        json['descripcion'] ??
-        json['describe'] ??
-        '';
-    final desc = rawDesc.toString().trim();
+    final desc = (json['Bime'] ??
+            json['bime'] ??
+            json['BIME'] ??
+            json['descripcion'] ??
+            '')
+        .toString()
+        .trim();
 
     return PeriodoBimestre(
       bimestre: bim,
