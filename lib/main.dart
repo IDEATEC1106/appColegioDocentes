@@ -124,34 +124,37 @@ class CuadroDisciplinaItem {
 }
 
 class PeriodoBimestre {
-  final String bimestre;
-  final String descripcion;
+  final String bimestre; // Entero de 1 dígito como String ("1", "2", "3", "4")
+  final String descripcion; // Texto de Bime (ej. "1er Bimestre")
 
   const PeriodoBimestre({
     required this.bimestre,
     required this.descripcion,
   });
 
+  int get bimestreInt => int.tryParse(bimestre) ?? 0;
+
   factory PeriodoBimestre.fromJson(Map<String, dynamic> json) {
-    final bim = (json['bimestre'] ??
-            json['Bimestre'] ??
-            json['compo_bime'] ??
-            json['bim'] ??
-            json['codigo'] ??
-            '')
-        .toString()
-        .trim();
-    final desc = (json['bimMostrar'] ??
-            json['Bime'] ??
-            json['bime'] ??
-            json['descripcion'] ??
-            json['describe'] ??
-            (bim.isNotEmpty ? 'Bimestre $bim' : ''))
-        .toString()
-        .trim();
+    final rawBim = json['bimeste'] ??
+        json['Bimeste'] ??
+        json['BIMESTE'] ??
+        json['compo_bime'] ??
+        json['bim'] ??
+        json['codigo'] ??
+        '';
+    final bim = rawBim.toString().trim();
+
+    final rawDesc = json['Bime'] ??
+        json['bime'] ??
+        json['BIME'] ??
+        json['descripcion'] ??
+        json['describe'] ??
+        '';
+    final desc = rawDesc.toString().trim();
+
     return PeriodoBimestre(
       bimestre: bim,
-      descripcion: desc.isNotEmpty ? desc : bim,
+      descripcion: desc.isNotEmpty ? desc : (bim.isNotEmpty ? 'Bimestre $bim' : ''),
     );
   }
 }
@@ -1332,23 +1335,43 @@ class _ConsultaComportamientoScreenState
       final uri = Uri.parse('$_baseUrl/api/periodos')
           .replace(queryParameters: {'anio': '$_anioActual'});
       final res = await http.get(uri).timeout(const Duration(seconds: 12));
-      final body = jsonDecode(res.body) as Map<String, dynamic>;
-      final rawList = (body['data'] as List? ?? []);
-      if (res.statusCode == 200 &&
-          (body['success'] == true || body['ok'] == true)) {
-        final lista = rawList
-            .map((e) => PeriodoBimestre.fromJson(Map<String, dynamic>.from(e)))
-            .where((p) => p.bimestre.isNotEmpty)
-            .toList();
-        setState(() {
-          _periodos = lista;
-          if (_periodos.isNotEmpty) {
-            _bimestreSeleccionado = _periodos.first.bimestre;
-          }
-        });
-      } else {
-        _msg(body['message'] ?? body['error'] ?? 'No se pudieron cargar los periodos',
-            error: true);
+
+      debugPrint('GET /api/periodos -> ${res.statusCode}: ${res.body}');
+
+      if (res.statusCode != 200) {
+        _msg('Error HTTP ${res.statusCode} al cargar periodos', error: true);
+        return;
+      }
+
+      final decoded = jsonDecode(res.body);
+      List<dynamic> rawList = [];
+
+      if (decoded is List) {
+        rawList = decoded;
+      } else if (decoded is Map<String, dynamic>) {
+        if (decoded['success'] == false || decoded['ok'] == false) {
+          _msg(decoded['message'] ?? decoded['error'] ?? 'No se pudieron cargar los periodos',
+              error: true);
+          return;
+        }
+        rawList = (decoded['data'] ?? decoded['periodos'] ?? []) as List<dynamic>;
+      }
+
+      final lista = rawList
+          .map((e) => PeriodoBimestre.fromJson(Map<String, dynamic>.from(e as Map)))
+          .where((p) => p.bimestre.isNotEmpty)
+          .toList();
+
+      setState(() {
+        _periodos = lista;
+        if (_periodos.isNotEmpty &&
+            !_periodos.any((p) => p.bimestre == _bimestreSeleccionado)) {
+          _bimestreSeleccionado = _periodos.first.bimestre;
+        }
+      });
+
+      if (lista.isEmpty) {
+        _msg('El servidor no devolvió periodos para $_anioActual', error: true);
       }
     } catch (e) {
       _msg('Error al cargar periodos: $e', error: true);
