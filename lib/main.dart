@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:speech_to_text/speech_to_text.dart' as stt;
 
 void main() {
   runApp(const AppColegioDocentes());
@@ -35,7 +36,7 @@ class AlumnoAgenda {
   final String nombre;
   final String grado;
   final String bim;
-  final String bime;  // Texto descriptivo para mostrar en UI (ej. "4to Bimestre")
+  final String bime; // Texto descriptivo para mostrar en UI (ej. "4to Bimestre")
 
   const AlumnoAgenda({
     required this.idAlumno,
@@ -69,7 +70,12 @@ class AlumnoAgenda {
       idMatricula:
           int.tryParse('${json['id_matricula'] ?? json['IdMatricula'] ?? 0}') ?? 0,
       codigo: (json['Codigo'] ?? json['codigo'] ?? '').toString().trim(),
-      nombre: (json['Nombre'] ?? json['nombre'] ?? '').toString().trim(),
+      nombre: (json['Nombre'] ??
+              json['nombre'] ??
+              json['apellidos_nombres'] ??
+              '')
+          .toString()
+          .trim(),
       grado: (json['Grado'] ?? json['grado'] ?? '').toString().trim(),
       bim: bimCodigo,
       bime: bimeTexto,
@@ -628,7 +634,7 @@ class MenuDocenteScreen extends StatelessWidget {
 }
 
 // ============================================================================
-// 3. PANTALLA DE AGENDA VIRTUAL
+// 3. PANTALLA DE AGENDA VIRTUAL (MANUAL + VOZ CON IA)
 // ============================================================================
 class AgendaVirtualScreen extends StatefulWidget {
   final int idPersonal;
@@ -647,6 +653,13 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
   final TextEditingController _buscarCtrl = TextEditingController();
   final TextEditingController _observaCtrl = TextEditingController();
   final DateTime _fechaRegistro = DateTime.now();
+
+  final stt.SpeechToText _speech = stt.SpeechToText();
+  bool _escuchandoVoz = false;
+  bool _interpretandoIA = false;
+  String _textoVozActual = '';
+  String _origenRegistroActual = 'MANUAL';
+  String? _textoOriginalVoz;
 
   bool _buscandoAlumnos = false;
   bool _cargandoTipos = false;
@@ -698,9 +711,133 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
 
   @override
   void dispose() {
+    _speech.stop();
     _buscarCtrl.dispose();
     _observaCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _alternarDictadoVoz() async {
+    if (_escuchandoVoz) {
+      await _speech.stop();
+      if (mounted) setState(() => _escuchandoVoz = false);
+      if (_textoVozActual.trim().isNotEmpty) {
+        await _interpretarConIA(_textoVozActual.trim());
+      }
+      return;
+    }
+
+    final disponible = await _speech.initialize(
+      onError: (err) {
+        if (mounted) {
+          setState(() => _escuchandoVoz = false);
+          _msg('Error de micrófono: ${err.errorMsg}', error: true);
+        }
+      },
+    );
+    if (!disponible) {
+      _msg('Reconocimiento de voz no disponible en este equipo', error: true);
+      return;
+    }
+
+    setState(() {
+      _escuchandoVoz = true;
+      _textoVozActual = '';
+    });
+
+    await _speech.listen(
+      localeId: 'es_PE',
+      onResult: (res) {
+        if (!mounted) return;
+        setState(() => _textoVozActual = res.recognizedWords);
+        if (res.finalResult) {
+          setState(() => _escuchandoVoz = false);
+          if (_textoVozActual.trim().isNotEmpty) {
+            _interpretarConIA(_textoVozActual.trim());
+          }
+        }
+      },
+    );
+  }
+
+  Future<void> _interpretarConIA(String textoVoz) async {
+    setState(() => _interpretandoIA = true);
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$_baseUrl/api/ia/interpretar-incidencia'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'texto_voz': textoVoz}),
+          )
+          .timeout(const Duration(seconds: 15));
+
+      final body = jsonDecode(res.body) as Map<String, dynamic>;
+      if (!mounted) return;
+
+      if (res.statusCode != 200 || body['success'] != true) {
+        _msg(body['message'] ?? 'No se pudo interpretar el dictado', error: true);
+        return;
+      }
+
+      _origenRegistroActual = 'VOZ_IA';
+      _textoOriginalVoz = textoVoz;
+
+      final candidatosRaw = (body['candidatos_alumno'] as List? ?? []);
+      final candidatos = candidatosRaw
+          .map((e) => AlumnoAgenda.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+
+      final discMap = body['disciplina'] as Map<String, dynamic>?;
+      final obs = (body['compo_observa'] ?? '').toString().trim();
+
+      setState(() {
+        _alumnos = candidatos;
+        if (candidatos.length == 1) {
+          _alumnoSeleccionado = candidatos.first;
+        }
+        if (obs.isNotEmpty) {
+          _observaCtrl.text = obs.length > 120 ? obs.substring(0, 120) : obs;
+        }
+      });
+
+      if (discMap != null) {
+        final tipoIA = (discMap['disci_tipo'] ?? '').toString().trim();
+        final codIA = (discMap['disci_codigo'] ?? '').toString().trim();
+        final detIA = (discMap['disci_detalle'] ?? '').toString().trim();
+        final ptsIA =
+            double.tryParse('${discMap['disci_puntos'] ?? 0}'.replaceAll(',', '.')) ??
+                0.0;
+
+        ParametroItem? tipoMatch;
+        for (final t in _tipos) {
+          if (t.orden.startsWith(tipoIA)) {
+            tipoMatch = t;
+            break;
+          }
+        }
+        if (tipoMatch != null) {
+          setState(() {
+            _tipoSeleccionado = tipoMatch;
+            _detalleSeleccionado = CuadroDisciplinaItem(
+              codigo: codIA,
+              detalle: detIA,
+              puntos: ptsIA,
+            );
+          });
+          if (tipoIA == '0') {
+            await _cargarNivelesSancion();
+          } else if (tipoIA == '1') {
+            await _cargarDetallesMeritos();
+          }
+        }
+      }
+
+      _msg('Dictado interpretado. Revisa y pulsa GUARDAR REGISTRO.');
+    } catch (e) {
+      if (mounted) _msg('Error IA: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _interpretandoIA = false);
+    }
   }
 
   Future<void> _cargarTiposComportamiento() async {
@@ -956,6 +1093,8 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
     final compoTipo = _esMerito ? '1' : tipo.orden.substring(0, 1);
     final compoNivel = _esMerito ? '-' : (_nivelSeleccionado?.orden ?? '-');
     final compoBime = alumno.bim.isNotEmpty ? alumno.bim.substring(0, 1) : '1';
+    final requestUuid =
+        '${widget.idPersonal}_${alumno.idAlumno}_${DateTime.now().microsecondsSinceEpoch}';
 
     final payload = {
       'compo_fecha': _fechaRegistro.toIso8601String(),
@@ -968,6 +1107,9 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
       'compo_puntos': _requiereDetalle ? _detalleSeleccionado!.puntos : 0,
       'id_personal': widget.idPersonal,
       'compo_observa': _observaCtrl.text.trim(),
+      'origen_registro': _origenRegistroActual,
+      'texto_original_voz': _textoOriginalVoz,
+      'request_uuid': requestUuid,
     };
 
     setState(() => _guardando = true);
@@ -984,7 +1126,11 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
       if (!mounted) return;
 
       if (res.statusCode >= 200 && res.statusCode < 300 && body['success'] == true) {
-        _msg('Registro guardado correctamente');
+        _msg(
+          body['duplicado'] == true
+              ? 'Registro ya estaba guardado (evitado duplicado)'
+              : 'Registro guardado correctamente',
+        );
         setState(() {
           _alumnoSeleccionado = null;
           _alumnos = [];
@@ -994,6 +1140,9 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
           _detalleSeleccionado = null;
           _detalles = [];
           _observaCtrl.clear();
+          _origenRegistroActual = 'MANUAL';
+          _textoOriginalVoz = null;
+          _textoVozActual = '';
         });
       } else {
         _msg(body['message'] ?? 'No se pudo guardar el registro', error: true);
@@ -1024,10 +1173,55 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
         title: const Text('Agenda Virtual'),
         backgroundColor: const Color(0xFF1565C0),
         foregroundColor: Colors.white,
+        actions: [
+          IconButton(
+            tooltip: _escuchandoVoz ? 'Detener dictado' : 'Registrar por voz (IA)',
+            icon: Icon(_escuchandoVoz ? Icons.mic_off : Icons.mic),
+            onPressed: _interpretandoIA ? null : _alternarDictadoVoz,
+          ),
+        ],
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (_escuchandoVoz || _interpretandoIA || _textoVozActual.isNotEmpty) ...[
+            Card(
+              color: const Color(0xFFEDE7F6),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    if (_interpretandoIA)
+                      const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    else
+                      Icon(
+                        _escuchandoVoz ? Icons.hearing : Icons.auto_awesome,
+                        color: const Color(0xFF5E35B1),
+                      ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _interpretandoIA
+                            ? 'Interpretando con IA: "$_textoVozActual"'
+                            : (_escuchandoVoz
+                                ? (_textoVozActual.isEmpty
+                                    ? 'Escuchando... dicta código o apellido y motivo'
+                                    : _textoVozActual)
+                                : 'Último dictado: "$_textoVozActual"'),
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           TextFormField(
             initialValue: _fechaFormateada,
             readOnly: true,
@@ -1095,7 +1289,8 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
                     return ListTile(
                       selected: sel,
                       title: Text(a.nombre, style: const TextStyle(fontWeight: FontWeight.w600)),
-                      subtitle: Text('Código: ${a.codigo}  •  Grado: ${a.grado}  •  Bim: ${a.bimMostrar}'),
+                      subtitle: Text(
+                          'Código: ${a.codigo}  •  Grado: ${a.grado}  •  Bim: ${a.bimMostrar}'),
                       trailing: sel
                           ? const Icon(Icons.check_circle, color: Color(0xFF1565C0))
                           : null,
@@ -1307,7 +1502,7 @@ class _ConsultaComportamientoScreenState
 
   List<ComportamientoItem> _registros = [];
   double _totalDemeritos = 0; // Tipo 0
-  double _totalMeritos = 0;   // Tipo 1
+  double _totalMeritos = 0; // Tipo 1
   double _notaFinal = 20;
 
   String _formatearPuntos(double valor) {
@@ -1336,8 +1531,6 @@ class _ConsultaComportamientoScreenState
           .replace(queryParameters: {'anio': '$_anioActual'});
       final res = await http.get(uri).timeout(const Duration(seconds: 12));
 
-      debugPrint('GET /api/periodos -> ${res.statusCode}: ${res.body}');
-
       if (res.statusCode != 200) {
         _msg('Error HTTP ${res.statusCode} al cargar periodos', error: true);
         return;
@@ -1350,8 +1543,10 @@ class _ConsultaComportamientoScreenState
         rawList = decoded;
       } else if (decoded is Map<String, dynamic>) {
         if (decoded['success'] == false || decoded['ok'] == false) {
-          _msg(decoded['message'] ?? decoded['error'] ?? 'No se pudieron cargar los periodos',
-              error: true);
+          _msg(
+            decoded['message'] ?? decoded['error'] ?? 'No se pudieron cargar los periodos',
+            error: true,
+          );
           return;
         }
         rawList = (decoded['data'] ?? decoded['periodos'] ?? []) as List<dynamic>;
@@ -1487,7 +1682,6 @@ class _ConsultaComportamientoScreenState
                 '${data['meritos'] ?? data['Meritos'] ?? 0}'.replaceAll(',', '.')) ??
             0;
 
-        // Suma de totales restada de 20, acotada estrictamente entre 0 y 20
         final sumaTotales = dem.abs() + mer.abs();
         double nota = 20.0 - sumaTotales;
         if (data['nota_final'] != null) {
@@ -1575,7 +1769,6 @@ class _ConsultaComportamientoScreenState
       ),
       body: Column(
         children: [
-          // Filtros superiores: Buscador por apellido + Combo de bimestres
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
             child: Column(
@@ -1695,10 +1888,7 @@ class _ConsultaComportamientoScreenState
               ],
             ),
           ),
-
           const Divider(height: 1),
-
-          // Listado de méritos y deméritos
           Expanded(
             child: _cargandoDatos
                 ? const Center(child: CircularProgressIndicator())
@@ -1752,8 +1942,6 @@ class _ConsultaComportamientoScreenState
                         },
                       ),
           ),
-
-          // Panel inferior con totales y Nota Final
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
