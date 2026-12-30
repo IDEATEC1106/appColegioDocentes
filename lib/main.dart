@@ -718,47 +718,51 @@ class _AgendaVirtualScreenState extends State<AgendaVirtualScreen> {
   }
 
   Future<void> _alternarDictadoVoz() async {
-    if (_escuchandoVoz) {
-      await _speech.stop();
-      if (mounted) setState(() => _escuchandoVoz = false);
-      if (_textoVozActual.trim().isNotEmpty) {
-        await _interpretarConIA(_textoVozActual.trim());
-      }
-      return;
+  if (_escuchandoVoz) {
+    await _speech.stop();
+    if (mounted) setState(() => _escuchandoVoz = false);
+    if (_textoVozActual.trim().isNotEmpty) {
+      await _interpretarConIA(_textoVozActual.trim());
     }
-
-    final disponible = await _speech.initialize(
-      onError: (err) {
-        if (mounted) {
-          setState(() => _escuchandoVoz = false);
-          _msg('Error de micrófono: ${err.errorMsg}', error: true);
-        }
-      },
-    );
-    if (!disponible) {
-      _msg('Reconocimiento de voz no disponible en este equipo', error: true);
-      return;
-    }
-
-    setState(() {
-      _escuchandoVoz = true;
-      _textoVozActual = '';
-    });
-
-    await _speech.listen(
-      localeId: 'es_PE',
-      onResult: (res) {
-        if (!mounted) return;
-        setState(() => _textoVozActual = res.recognizedWords);
-        if (res.finalResult) {
-          setState(() => _escuchandoVoz = false);
-          if (_textoVozActual.trim().isNotEmpty) {
-            _interpretarConIA(_textoVozActual.trim());
-          }
-        }
-      },
-    );
+    return;
   }
+
+  final ok = await _speech.initialize(
+    onStatus: (status) => debugPrint('STT status: $status'),
+    onError: (err) {
+      debugPrint('STT error: ${err.errorMsg} (perm=${err.permanent})');
+      if (mounted) {
+        setState(() => _escuchandoVoz = false);
+        _msg('Error de micrófono: ${err.errorMsg}', error: true);
+      }
+    },
+  );
+  if (!ok) {
+    if (mounted) _msg('Reconocimiento de voz no disponible en este equipo', error: true);
+    return;
+  }
+
+  if (!mounted) return;
+  setState(() {
+    _escuchandoVoz = true;
+    _textoVozActual = '';
+  });
+
+  await _speech.listen(
+    localeId: 'es_PE',
+    onResult: (res) {
+      debugPrint('STT text: ${res.recognizedWords} | final=${res.finalResult}');
+      if (!mounted) return;
+      setState(() => _textoVozActual = res.recognizedWords);
+      if (res.finalResult) {
+        setState(() => _escuchandoVoz = false);
+        if (_textoVozActual.trim().isNotEmpty) {
+          _interpretarConIA(_textoVozActual.trim());
+        }
+      }
+    },
+  );
+}
 
   Future<void> _interpretarConIA(String textoVoz) async {
     setState(() => _interpretandoIA = true);
